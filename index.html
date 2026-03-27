@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuickOrder Pro - Gestione Conto</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+</head>
+<body class="bg-slate-100 min-h-screen font-sans">
+
+    <nav class="bg-white shadow-md p-4 sticky top-0 z-50 flex justify-between items-center border-b-2 border-blue-500">
+        <h1 class="text-xl font-black text-blue-600 tracking-tighter">QUICKORDER 🍽️</h1>
+        <div class="flex gap-2">
+            <button onclick="switchTab('client')" class="px-3 py-1 bg-blue-50 text-blue-600 rounded-lg font-bold text-xs uppercase shadow-sm">Cliente</button>
+            <button onclick="switchTab('admin')" class="px-3 py-1 bg-slate-50 text-slate-400 rounded-lg font-bold text-xs uppercase shadow-sm">Gestore</button>
+        </div>
+    </nav>
+
+    <main class="max-w-md mx-auto p-4">
+        <section id="tab-client" class="space-y-6">
+            <div class="bg-white rounded-3xl p-6 shadow-xl border-t-4 border-blue-500">
+                <h2 class="text-xl font-bold mb-4">Nuovo Ordine</h2>
+                <input type="text" id="custName" placeholder="Tavolo o Nome" class="w-full p-4 mb-3 bg-slate-50 border rounded-2xl outline-none focus:border-blue-500">
+                <textarea id="orderItems" placeholder="Es: 1 Pizza Diavola, 1 Birra Media..." class="w-full p-4 mb-4 bg-slate-50 border rounded-2xl outline-none focus:border-blue-500" rows="3"></textarea>
+                <button onclick="sendOrder()" id="btnSend" class="w-full bg-blue-600 text-white font-black py-4 rounded-2xl shadow-lg active:scale-95 transition-transform">INVIA ORDINE</button>
+            </div>
+            
+            <div class="space-y-3">
+                <h3 class="font-bold text-slate-500 flex items-center gap-2">📄 IL TUO SCONTRINO:</h3>
+                <div id="myOrders" class="space-y-3">
+                    <p class="text-center text-slate-400 text-sm py-4 italic">In attesa del tuo primo ordine...</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="tab-admin" class="hidden space-y-4">
+            <div id="adminLogin" class="bg-white p-8 rounded-3xl shadow-xl text-center">
+                <h2 class="font-black mb-4 uppercase text-slate-700">Area Personale</h2>
+                <input type="password" id="adminPass" placeholder="Password" class="w-full p-4 border rounded-2xl mb-4 text-center outline-none focus:border-red-500 shadow-inner">
+                <button onclick="loginAdmin()" class="w-full bg-slate-800 text-white py-4 rounded-2xl font-bold shadow-lg hover:bg-black transition">ACCEDI</button>
+            </div>
+
+            <div id="adminPanel" class="hidden space-y-4">
+                <div class="flex justify-between items-center bg-white p-4 rounded-2xl shadow-md border border-red-100">
+                    <h2 class="font-black text-red-600 uppercase">Ordini Attivi</h2>
+                    <span id="orderCount" class="bg-red-500 text-white px-3 py-1 rounded-full text-[10px] font-black shadow-sm">0</span>
+                </div>
+                <div id="allOrders" class="space-y-3"></div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyA5qhiUchVh1MA9HJ4VIFD1Um4kn7T4OSo",
+            authDomain: "il-mio-ristoranet.firebaseapp.com",
+            databaseURL: "https://il-mio-ristoranet-default-rtdb.europe-west1.firebasedatabase.app",
+            projectId: "il-mio-ristoranet",
+            storageBucket: "il-mio-ristoranet.firebasestorage.app",
+            messagingSenderId: "364105029327",
+            appId: "1:364105029327:web:13b2c09c2f2c682ba209ba"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.database();
+
+        auth.signInAnonymously().catch(e => console.error("Errore Auth:", e));
+
+        function switchTab(t) {
+            document.getElementById('tab-client').classList.toggle('hidden', t !== 'client');
+            document.getElementById('tab-admin').classList.toggle('hidden', t !== 'admin');
+        }
+
+        function sendOrder() {
+            const name = document.getElementById('custName').value;
+            const items = document.getElementById('orderItems').value;
+            if(!name || !items) return alert("Per favore, inserisci nome e cosa desideri!");
+
+            const newOrder = db.ref('ordini').push();
+            newOrder.set({
+                nome: name,
+                ordine: items,
+                stato: "In attesa",
+                prezzo: 0,
+                ora: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
+                uid: auth.currentUser.uid,
+                timestamp: Date.now()
+            }).then(() => {
+                document.getElementById('orderItems').value = "";
+                alert("Ordine inviato in cucina!");
+            });
+        }
+
+        // Vista Cliente
+        auth.onAuthStateChanged(user => {
+            if(user) {
+                db.ref('ordini').on('value', snap => {
+                    let html = '';
+                    snap.forEach(child => {
+                        const d = child.val();
+                        if(d.uid === user.uid) {
+                            let color = 'bg-slate-100 text-slate-500';
+                            if(d.stato === 'In preparazione') color = 'bg-orange-100 text-orange-600';
+                            if(d.stato === 'Servito') color = 'bg-blue-100 text-blue-600';
+                            if(d.stato === 'Pagato') color = 'bg-green-100 text-green-600 border-green-200';
+
+                            html = `
+                                <div class="bg-white p-4 rounded-2xl border-2 border-slate-50 shadow-sm relative overflow-hidden">
+                                    <div class="flex justify-between items-center mb-2">
+                                        <span class="text-[10px] font-bold text-slate-300 uppercase">${d.ora}</span>
+                                        <span class="text-[10px] font-black px-3 py-1 rounded-full uppercase ${color}">${d.stato}</span>
+                                    </div>
+                                    <div class="font-bold text-slate-700 text-md mb-2">${d.ordine}</div>
+                                    ${d.prezzo > 0 ? `<div class="pt-2 border-t border-dashed text-right font-black text-blue-600 italic">Totale: ${d.prezzo.toFixed(2)}€</div>` : ''}
+                                </div>` + html;
+                        }
+                    });
+                    document.getElementById('myOrders').innerHTML = html || '<p class="text-center text-slate-400 text-sm py-4 italic">Ancora nessun ordine attivo.</p>';
+                });
+            }
+        });
+
+        function loginAdmin() {
+            if(document.getElementById('adminPass').value === 'pozzuolo') {
+                document.getElementById('adminLogin').classList.add('hidden');
+                document.getElementById('adminPanel').classList.remove('hidden');
+                loadAdminOrders();
+            } else { alert("Password errata!"); }
+        }
+
+        function loadAdminOrders() {
+            db.ref('ordini').on('value', snap => {
+                let html = '';
+                let count = 0;
+                snap.forEach(child => {
+                    const d = child.val();
+                    if(d.stato !== 'Pagato') {
+                        count++;
+                        html += `
+                            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
+                                <div class="flex justify-between mb-2">
+                                    <span class="font-black text-lg text-slate-800">${d.nome}</span>
+                                    <span class="text-[10px] text-slate-300 font-bold">${d.ora}</span>
+                                </div>
+                                <p class="text-slate-600 mb-4 font-medium bg-slate-50 p-3 rounded-xl border border-dashed">${d.ordine}</p>
+                                
+                                <div class="mb-4 flex items-center gap-2">
+                                    <label class="text-[10px] font-black text-slate-400 uppercase">Importo €</label>
+                                    <input type="number" step="0.50" id="price-${child.key}" value="${d.prezzo || ''}" placeholder="0.00" class="w-24 p-2 border rounded-xl text-sm font-bold text-blue-600 outline-none focus:border-blue-500 shadow-inner">
+                                    <button onclick="setPrice('${child.key}')" class="bg-blue-100 text-blue-600 p-2 rounded-xl text-[10px] font-black uppercase">Ok</button>
+                                </div>
+
+                                <div class="grid grid-cols-3 gap-2">
+                                    <button onclick="updateStatus('${child.key}', 'In preparazione')" class="bg-orange-400 text-white text-[9px] font-black py-3 rounded-xl uppercase shadow-md active:bg-orange-600">Prepara</button>
+                                    <button onclick="updateStatus('${child.key}', 'Servito')" class="bg-blue-500 text-white text-[9px] font-black py-3 rounded-xl uppercase shadow-md active:bg-blue-700">Servi</button>
+                                    <button onclick="updateStatus('${child.key}', 'Pagato')" class="bg-green-600 text-white text-[9px] font-black py-3 rounded-xl uppercase shadow-md active:bg-green-800">Pagato</button>
+                                </div>
+                            </div>`;
+                    }
+                });
+                document.getElementById('allOrders').innerHTML = html || '<p class="text-center text-slate-300 py-10 font-black uppercase text-xs">Nessun ordine da evadere</p>';
+                document.getElementById('orderCount').innerText = count;
+            });
+        }
+
+        window.updateStatus = (id, s) => {
+            const price = parseFloat(document.getElementById('price-' + id).value) || 0;
+            db.ref('ordini/' + id).update({stato: s, prezzo: price});
+        };
+
+        window.setPrice = (id) => {
+            const price = parseFloat(document.getElementById('price-' + id).value) || 0;
+            db.ref('ordini/' + id).update({prezzo: price});
+            alert("Prezzo aggiornato!");
+        };
+    </script>
+</body>
+</html>
